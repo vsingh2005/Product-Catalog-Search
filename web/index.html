@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Operations workspace</title>
+<style>body{font:16px system-ui;margin:40px;max-width:1100px;background:#f4f6fa;color:#172338}button,input,select{padding:10px;margin:5px}pre{white-space:pre-wrap;background:white;padding:20px}label{display:block}table{border-collapse:collapse;background:white}td,th{padding:12px;border:1px solid #ccd3df}#notice{color:#9d2600}</style>
+<h1>Operations workspace</h1><p>Local development demo. Use synthetic records.</p><select id="resource"></select><button id="reload">Refresh</button><div id="tools"></div><form id="create"></form><p id="notice" role="status"></p><div id="records"></div>
+<script>
+let specs=[];const $=id=>document.getElementById(id);
+async function request(path,options){const r=await fetch(path,options);const data=await r.json();if(!r.ok)throw Error(data.error);return data;}
+function spec(){return specs.find(s=>s.name===$('resource').value);}
+async function show(){try{const s=spec();if(!s)return;$('notice').textContent='';$('create').replaceChildren();$('tools').replaceChildren();
+for(const [key,rule] of Object.entries(s.fields)){const label=document.createElement('label');label.textContent=key;const input=document.createElement(rule.choices?'select':'input');input.name=key;input.required=!!rule.required;
+if(rule.choices){for(const c of rule.choices){const o=document.createElement('option');o.value=c;o.textContent=c;input.append(o);}}else{input.type=rule.type==='TEXT'?'text':'number';if(rule.type==='REAL')input.step='any';if(rule.min!==undefined)input.min=rule.min;}label.append(input);$('create').append(label);}
+const save=document.createElement('button');save.textContent='Add record';$('create').append(save);
+if(s.operations.includes('search')){const q=document.createElement('input');q.placeholder='Search records';const b=document.createElement('button');b.textContent='Search';b.onclick=()=>load(s.name,q.value);$('tools').append(q,b);}
+if(s.operations.includes('report')){const b=document.createElement('button');b.textContent='Summary report';b.onclick=async()=>{try{const p=document.createElement('pre');p.textContent=JSON.stringify(await request('/api/'+s.name+'/report'),null,2);$('records').replaceChildren(p);}catch(e){$('notice').textContent=e.message;}};$('tools').append(b);}
+await load(s.name);}catch(e){$('notice').textContent=e.message;}}
+async function load(name,q=''){try{const rows=await request('/api/'+name+'?q='+encodeURIComponent(q));const table=document.createElement('table');if(rows.length){const head=document.createElement('tr');for(const k of Object.keys(rows[0])){const th=document.createElement('th');th.textContent=k;head.append(th);}table.append(head);for(const row of rows){const tr=document.createElement('tr');for(const v of Object.values(row)){const td=document.createElement('td');td.textContent=v;tr.append(td);}table.append(tr);}}else{table.textContent='No matching records.';}$('records').replaceChildren(table);}catch(e){$('notice').textContent=e.message;}}
+$('create').onsubmit=async e=>{e.preventDefault();try{const row=Object.fromEntries(new FormData(e.target));for(const [k,r] of Object.entries(spec().fields))if(r.type!=='TEXT')row[k]=Number(row[k]);await request('/api/'+spec().name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(row)});await show();}catch(err){$('notice').textContent=err.message;}};
+$('resource').onchange=show;$('reload').onclick=show;
+request('/resources').then(data=>{specs=data;for(const s of data){const o=document.createElement('option');o.value=s.name;o.textContent=s.name;$('resource').append(o);}show();}).catch(e=>$('notice').textContent=e.message);
+</script></html>
