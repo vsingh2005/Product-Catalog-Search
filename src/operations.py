@@ -102,6 +102,13 @@ class Store:
         with self.db:
             return self._insert(name, record)
 
+    def get(self, name, record_id):
+        self.spec(name, "crud")
+        row = self.db.execute(f'SELECT * FROM "{name}" WHERE id=?', (record_id,)).fetchone()
+        if not row:
+            raise KeyError("Record not found")
+        return dict(row)
+
     def list(self, name, limit=50, offset=0, query=None):
         spec = self.spec(name, "search" if query else "crud")
         if not 1 <= limit <= 200 or offset < 0:
@@ -195,6 +202,8 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
             try:
                 name = parts[1]
                 store.spec(name)
+                if self.command == "GET" and len(parts) == 3 and parts[2].isdigit():
+                    return self.send_json(200, store.get(name, int(parts[2])))
                 if self.command == "GET":
                     if len(parts) == 3 and parts[2] == "report":
                         return self.send_json(200, store.report(name))
