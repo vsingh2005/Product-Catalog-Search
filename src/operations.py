@@ -109,6 +109,17 @@ class Store:
             raise KeyError("Record not found")
         return dict(row)
 
+    def count(self, name, query=None):
+        spec = self.spec(name, "search" if query else "crud")
+        where, params = "", []
+        if query:
+            columns = [key for key, rule in spec["fields"].items() if rule["type"] == "TEXT"]
+            if not columns:
+                return 0
+            where = " WHERE " + " OR ".join(f'instr(lower("{key}"), lower(?)) > 0' for key in columns)
+            params = [query] * len(columns)
+        return self.db.execute(f'SELECT COUNT(*) FROM "{name}"{where}', params).fetchone()[0]
+
     def list(self, name, limit=50, offset=0, query=None):
         spec = self.spec(name, "search" if query else "crud")
         if not 1 <= limit <= 200 or offset < 0:
@@ -202,6 +213,9 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
             try:
                 name = parts[1]
                 store.spec(name)
+                if self.command == "GET" and len(parts) == 3 and parts[2] == "count":
+                    params = parse_qs(route.query)
+                    return self.send_json(200, {"count": store.count(name, params.get("q", [None])[0])})
                 if self.command == "GET" and len(parts) == 3 and parts[2].isdigit():
                     return self.send_json(200, store.get(name, int(parts[2])))
                 if self.command == "GET":
