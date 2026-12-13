@@ -150,6 +150,26 @@ class Store:
                 (name, record_id, "update", datetime.now(timezone.utc).isoformat()),
             )
 
+    def delete(self, name, record_id, version):
+        self.spec(name, "crud")
+        for child_name, child_spec in self.definitions.items():
+            for key, rule in child_spec["fields"].items():
+                if rule.get("reference") != name:
+                    continue
+                if self.db.execute(f'SELECT 1 FROM "{child_name}" WHERE "{key}"=? LIMIT 1', (record_id,)).fetchone():
+                    raise ValueError("Record is referenced by dependent records")
+        with self.db:
+            try:
+                cursor = self.db.execute(f'DELETE FROM "{name}" WHERE id=? AND version=?', (record_id, version))
+            except sqlite3.IntegrityError:
+                raise ValueError("Record is referenced by dependent records") from None
+            if cursor.rowcount != 1:
+                raise ValueError("Record missing or stale version")
+            self.db.execute(
+                "INSERT INTO audit(resource,record_id,action,occurred_at) VALUES (?,?,?,?)",
+                (name, record_id, "delete", datetime.now(timezone.utc).isoformat()),
+            )
+
     def import_csv(self, name, text):
         spec = self.spec(name, "import")
         reader = csv.DictReader(io.StringIO(text))
@@ -247,6 +267,9 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                 if self.command == "PUT" and len(parts) == 3:
                     store.update(name, int(parts[2]), body["record"], body["version"])
                     return self.send_json(200, {"updated": True})
+                if self.command == "DELETE" and len(parts) == 3:
+                    store.delete(name, int(parts[2]), body["version"])
+                    return self.send_json(200, {"deleted": True})
                 raise KeyError("Unknown endpoint")
             except KeyError as error:
                 self.send_json(404, {"error": str(error)})
@@ -257,6 +280,7 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
         do_GET = handle_request
         do_POST = handle_request
         do_PUT = handle_request
+        do_DELETE = handle_request
 
         def log_message(self, format, *args):
             return
