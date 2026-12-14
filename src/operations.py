@@ -170,6 +170,18 @@ class Store:
                 (name, record_id, "delete", datetime.now(timezone.utc).isoformat()),
             )
 
+    def patch(self, name, record_id, patch_data, version):
+        self.spec(name, "crud")
+        if not isinstance(patch_data, dict) or not patch_data:
+            raise ValueError("Patch payload must be a nonempty object")
+        existing = self.get(name, record_id)
+        spec = self.spec(name)
+        merged = {key: existing[key] for key in spec["fields"]}
+        if set(patch_data) - set(spec["fields"]):
+            raise ValueError("Unknown fields in patch")
+        merged.update(patch_data)
+        self.update(name, record_id, merged, version)
+
     def import_csv(self, name, text):
         spec = self.spec(name, "import")
         reader = csv.DictReader(io.StringIO(text))
@@ -267,6 +279,9 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                 if self.command == "PUT" and len(parts) == 3:
                     store.update(name, int(parts[2]), body["record"], body["version"])
                     return self.send_json(200, {"updated": True})
+                if self.command == "PATCH" and len(parts) == 3:
+                    store.patch(name, int(parts[2]), body["record"], body["version"])
+                    return self.send_json(200, {"updated": True})
                 if self.command == "DELETE" and len(parts) == 3:
                     store.delete(name, int(parts[2]), body["version"])
                     return self.send_json(200, {"deleted": True})
@@ -281,6 +296,7 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
         do_POST = handle_request
         do_PUT = handle_request
         do_DELETE = handle_request
+        do_PATCH = handle_request
 
         def log_message(self, format, *args):
             return
