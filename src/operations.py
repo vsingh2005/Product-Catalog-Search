@@ -208,6 +208,27 @@ class Store:
                 result["groups"][key] = {str(row[0]): row[1] for row in rows}
         return result
 
+    def audit_log(self, resource=None, record_id=None, action=None, limit=50, offset=0):
+        if not 1 <= limit <= 200 or offset < 0:
+            raise ValueError("Invalid pagination")
+        clauses, params = [], []
+        if resource is not None:
+            self.spec(resource)
+            clauses.append("resource = ?")
+            params.append(resource)
+        if record_id is not None:
+            clauses.append("record_id = ?")
+            params.append(int(record_id))
+        if action is not None:
+            clauses.append("action = ?")
+            params.append(action)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        rows = self.db.execute(
+            f"SELECT id, resource, record_id, action, occurred_at FROM audit{where} ORDER BY id DESC LIMIT ? OFFSET ?",
+            (*params, limit, offset),
+        )
+        return [dict(row) for row in rows]
+
 def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None):
     root = Path(root)
     definitions = [json.loads(path.read_text()) for path in sorted((root / "resources").glob("*.json"))]
@@ -243,6 +264,19 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                 return self.send_json(404, {"error": "Unknown endpoint"})
             store = Store(database, definitions)
             try:
+                if self.command == "GET" and parts == ["api", "audit"]:
+                    params = parse_qs(route.query)
+                    rid = params.get("record_id", [None])[0]
+                    return self.send_json(
+                        200,
+                        store.audit_log(
+                            resource=params.get("resource", [None])[0],
+                            record_id=int(rid) if rid is not None else None,
+                            action=params.get("action", [None])[0],
+                            limit=int(params.get("limit", ["50"])[0]),
+                            offset=int(params.get("offset", ["0"])[0]),
+                        ),
+                    )
                 name = parts[1]
                 store.spec(name)
                 if self.command == "GET" and len(parts) == 3 and parts[2] == "count":
