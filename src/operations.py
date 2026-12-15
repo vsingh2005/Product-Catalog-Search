@@ -237,6 +237,11 @@ class Store:
         audit_count = self.db.execute("SELECT COUNT(*) FROM audit").fetchone()[0]
         return {"resources": counts, "total_records": sum(counts.values()), "audit_events": audit_count}
 
+    def schema_summary(self, name=None):
+        if name is not None:
+            return self.spec(name)
+        return [self.definitions[key] for key in sorted(self.definitions)]
+
 def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None):
     root = Path(root)
     definitions = [json.loads(path.read_text()) for path in sorted((root / "resources").glob("*.json"))]
@@ -254,7 +259,12 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
         def handle_request(self):
             route = urlparse(self.path)
             if self.command == "GET" and route.path == "/health":
-                return self.send_json(200, {"status": "ok"})
+                store = Store(database, definitions)
+                try:
+                    store.db.execute("SELECT 1").fetchone()
+                    return self.send_json(200, {"status": "ok", "db_ok": True, "resources": len(definitions)})
+                finally:
+                    store.close()
             if self.command == "GET" and route.path == "/resources":
                 return self.send_json(200, definitions)
             if self.command == "GET" and route.path == "/":
@@ -292,6 +302,8 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                 if self.command == "GET" and len(parts) == 3 and parts[2] == "count":
                     params = parse_qs(route.query)
                     return self.send_json(200, {"count": store.count(name, params.get("q", [None])[0])})
+                if self.command == "GET" and len(parts) == 3 and parts[2] == "schema":
+                    return self.send_json(200, store.schema_summary(name))
                 if self.command == "GET" and len(parts) == 3 and parts[2].isdigit():
                     return self.send_json(200, store.get(name, int(parts[2])))
                 if self.command == "GET":
