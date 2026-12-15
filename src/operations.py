@@ -229,6 +229,14 @@ class Store:
         )
         return [dict(row) for row in rows]
 
+    def stats(self):
+        counts = {
+            name: self.db.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0]
+            for name in self.definitions
+        }
+        audit_count = self.db.execute("SELECT COUNT(*) FROM audit").fetchone()[0]
+        return {"resources": counts, "total_records": sum(counts.values()), "audit_events": audit_count}
+
 def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None):
     root = Path(root)
     definitions = [json.loads(path.read_text()) for path in sorted((root / "resources").glob("*.json"))]
@@ -277,6 +285,8 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                             offset=int(params.get("offset", ["0"])[0]),
                         ),
                     )
+                if self.command == "GET" and parts == ["api", "stats"]:
+                    return self.send_json(200, store.stats())
                 name = parts[1]
                 store.spec(name)
                 if self.command == "GET" and len(parts) == 3 and parts[2] == "count":
