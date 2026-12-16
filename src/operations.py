@@ -242,6 +242,11 @@ class Store:
             return self.spec(name)
         return [self.definitions[key] for key in sorted(self.definitions)]
 
+    def integrity_check(self):
+        integrity = self.db.execute("PRAGMA integrity_check").fetchone()[0]
+        fk_issues = [dict(row) for row in self.db.execute("PRAGMA foreign_key_check").fetchall()]
+        return {"integrity": integrity, "foreign_key_violations": fk_issues, "ok": integrity == "ok" and not fk_issues}
+
 def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None):
     root = Path(root)
     definitions = [json.loads(path.read_text()) for path in sorted((root / "resources").glob("*.json"))]
