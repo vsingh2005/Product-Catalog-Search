@@ -120,10 +120,16 @@ class Store:
             params = [query] * len(columns)
         return self.db.execute(f'SELECT COUNT(*) FROM "{name}"{where}', params).fetchone()[0]
 
-    def list(self, name, limit=50, offset=0, query=None):
+    def list(self, name, limit=50, offset=0, query=None, sort_by="id", sort_dir="asc"):
         spec = self.spec(name, "search" if query else "crud")
         if not 1 <= limit <= 200 or offset < 0:
             raise ValueError("Invalid pagination")
+        allowed_cols = {"id", "version"} | set(spec["fields"])
+        if sort_by not in allowed_cols:
+            raise ValueError("Invalid sort column")
+        direction = str(sort_dir).lower()
+        if direction not in ("asc", "desc"):
+            raise ValueError("Invalid sort direction")
         where, params = "", []
         if query:
             columns = [key for key, rule in spec["fields"].items() if rule["type"] == "TEXT"]
@@ -131,7 +137,8 @@ class Store:
                 return []
             where = " WHERE " + " OR ".join(f'instr(lower("{key}"), lower(?)) > 0' for key in columns)
             params = [query] * len(columns)
-        rows = self.db.execute(f'SELECT * FROM "{name}"{where} ORDER BY id LIMIT ? OFFSET ?', (*params, limit, offset))
+        order = f'"{sort_by}" {direction.upper()}, id ASC'
+        rows = self.db.execute(f'SELECT * FROM "{name}"{where} ORDER BY {order} LIMIT ? OFFSET ?', (*params, limit, offset))
         return [dict(row) for row in rows]
 
     def update(self, name, record_id, record, version):
@@ -324,6 +331,8 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                             int(params.get("limit", ["50"])[0]),
                             int(params.get("offset", ["0"])[0]),
                             params.get("q", [None])[0],
+                            sort_by=params.get("sort_by", ["id"])[0],
+                            sort_dir=params.get("sort_dir", ["asc"])[0],
                         ),
                     )
                 origin = self.headers.get("Origin")
