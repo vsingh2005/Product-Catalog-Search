@@ -120,7 +120,7 @@ class Store:
             params = [query] * len(columns)
         return self.db.execute(f'SELECT COUNT(*) FROM "{name}"{where}', params).fetchone()[0]
 
-    def list(self, name, limit=50, offset=0, query=None, sort_by="id", sort_dir="asc"):
+    def list(self, name, limit=50, offset=0, query=None, sort_by="id", sort_dir="asc", filters=None):
         spec = self.spec(name, "search" if query else "crud")
         if not 1 <= limit <= 200 or offset < 0:
             raise ValueError("Invalid pagination")
@@ -130,13 +130,20 @@ class Store:
         direction = str(sort_dir).lower()
         if direction not in ("asc", "desc"):
             raise ValueError("Invalid sort direction")
-        where, params = "", []
+        clauses, params = [], []
         if query:
             columns = [key for key, rule in spec["fields"].items() if rule["type"] == "TEXT"]
             if not columns:
                 return []
-            where = " WHERE " + " OR ".join(f'instr(lower("{key}"), lower(?)) > 0' for key in columns)
-            params = [query] * len(columns)
+            clauses.append("(" + " OR ".join(f'instr(lower("{key}"), lower(?)) > 0' for key in columns) + ")")
+            params.extend([query] * len(columns))
+        if filters:
+            if not isinstance(filters, dict) or set(filters) - set(spec["fields"]):
+                raise ValueError("Invalid filter field")
+            for key, value in filters.items():
+                clauses.append(f'"{key}" = ?')
+                params.append(value)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         order = f'"{sort_by}" {direction.upper()}, id ASC'
         rows = self.db.execute(f'SELECT * FROM "{name}"{where} ORDER BY {order} LIMIT ? OFFSET ?', (*params, limit, offset))
         return [dict(row) for row in rows]
@@ -324,6 +331,8 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                     if len(parts) != 2:
                         raise KeyError("Unknown endpoint")
                     params = parse_qs(route.query)
+                    spec = store.spec(name)
+                    filters = {k: v[0] for k, v in params.items() if k in spec["fields"]}
                     return self.send_json(
                         200,
                         store.list(
@@ -333,6 +342,7 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                             params.get("q", [None])[0],
                             sort_by=params.get("sort_by", ["id"])[0],
                             sort_dir=params.get("sort_dir", ["asc"])[0],
+                            filters=filters or None,
                         ),
                     )
                 origin = self.headers.get("Origin")
