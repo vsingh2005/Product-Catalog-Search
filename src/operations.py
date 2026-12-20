@@ -261,6 +261,17 @@ class Store:
         fk_issues = [dict(row) for row in self.db.execute("PRAGMA foreign_key_check").fetchall()]
         return {"integrity": integrity, "foreign_key_violations": fk_issues, "ok": integrity == "ok" and not fk_issues}
 
+    def export_csv(self, name, query=None):
+        spec = self.spec(name, "search" if query else "crud")
+        fields = list(spec["fields"])
+        rows = self.list(name, limit=200, offset=0, query=query)
+        stream = io.StringIO()
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: row[key] for key in fields})
+        return stream.getvalue()
+
 def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None):
     root = Path(root)
     definitions = [json.loads(path.read_text()) for path in sorted((root / "resources").glob("*.json"))]
@@ -272,6 +283,15 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def send_csv(self, code, filename, content):
+            data = content.encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}.csv"')
+            self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
 
@@ -323,6 +343,9 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                     return self.send_json(200, {"count": store.count(name, params.get("q", [None])[0])})
                 if self.command == "GET" and len(parts) == 3 and parts[2] == "schema":
                     return self.send_json(200, store.schema_summary(name))
+                if self.command == "GET" and len(parts) == 3 and parts[2] == "export":
+                    params = parse_qs(route.query)
+                    return self.send_csv(200, name, store.export_csv(name, params.get("q", [None])[0]))
                 if self.command == "GET" and len(parts) == 3 and parts[2].isdigit():
                     return self.send_json(200, store.get(name, int(parts[2])))
                 if self.command == "GET":
