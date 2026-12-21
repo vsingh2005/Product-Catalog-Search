@@ -272,6 +272,15 @@ class Store:
             writer.writerow({key: row[key] for key in fields})
         return stream.getvalue()
 
+    def bulk_create(self, name, records):
+        self.spec(name, "crud")
+        if not isinstance(records, list) or not records:
+            raise ValueError("Batch must be a nonempty list")
+        if len(records) > 500:
+            raise ValueError("Batch limited to 500 records")
+        with self.db:
+            return [self._insert(name, record) for record in records]
+
 def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None):
     root = Path(root)
     definitions = [json.loads(path.read_text()) for path in sorted((root / "resources").glob("*.json"))]
@@ -379,6 +388,8 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                     return self.send_json(201, {"id": store.create(name, body)})
                 if self.command == "POST" and len(parts) == 3 and parts[2] == "import":
                     return self.send_json(201, {"ids": store.import_csv(name, body["csv"])})
+                if self.command == "POST" and len(parts) == 3 and parts[2] == "batch":
+                    return self.send_json(201, {"ids": store.bulk_create(name, body.get("records"))})
                 if self.command == "PUT" and len(parts) == 3:
                     store.update(name, int(parts[2]), body["record"], body["version"])
                     return self.send_json(200, {"updated": True})
