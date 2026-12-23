@@ -281,6 +281,12 @@ class Store:
         with self.db:
             return [self._insert(name, record) for record in records]
 
+    def export_json(self, name, limit=200, offset=0):
+        return self.list(name, limit=limit, offset=offset)
+
+    def import_json(self, name, records):
+        return self.bulk_create(name, records)
+
 def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None):
     root = Path(root)
     definitions = [json.loads(path.read_text()) for path in sorted((root / "resources").glob("*.json"))]
@@ -355,6 +361,16 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                 if self.command == "GET" and len(parts) == 3 and parts[2] == "export":
                     params = parse_qs(route.query)
                     return self.send_csv(200, name, store.export_csv(name, params.get("q", [None])[0]))
+                if self.command == "GET" and len(parts) == 3 and parts[2] == "export-json":
+                    params = parse_qs(route.query)
+                    return self.send_json(
+                        200,
+                        store.export_json(
+                            name,
+                            limit=int(params.get("limit", ["200"])[0]),
+                            offset=int(params.get("offset", ["0"])[0]),
+                        ),
+                    )
                 if self.command == "GET" and len(parts) == 3 and parts[2].isdigit():
                     return self.send_json(200, store.get(name, int(parts[2])))
                 if self.command == "GET":
@@ -390,6 +406,8 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                     return self.send_json(201, {"ids": store.import_csv(name, body["csv"])})
                 if self.command == "POST" and len(parts) == 3 and parts[2] == "batch":
                     return self.send_json(201, {"ids": store.bulk_create(name, body.get("records"))})
+                if self.command == "POST" and len(parts) == 3 and parts[2] == "import-json":
+                    return self.send_json(201, {"ids": store.import_json(name, body.get("records"))})
                 if self.command == "PUT" and len(parts) == 3:
                     store.update(name, int(parts[2]), body["record"], body["version"])
                     return self.send_json(200, {"updated": True})
