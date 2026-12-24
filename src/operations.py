@@ -287,6 +287,13 @@ class Store:
     def import_json(self, name, records):
         return self.bulk_create(name, records)
 
+    def distinct_values(self, name, field):
+        spec = self.spec(name, "crud")
+        if field not in spec["fields"]:
+            raise KeyError("Unknown field")
+        rows = self.db.execute(f'SELECT DISTINCT "{field}" FROM "{name}" ORDER BY "{field}" LIMIT 200')
+        return [row[0] for row in rows]
+
 def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None):
     root = Path(root)
     definitions = [json.loads(path.read_text()) for path in sorted((root / "resources").glob("*.json"))]
@@ -332,7 +339,7 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                     return self.wfile.write(data)
                 return self.send_json(200, {"resources": "/resources", "health": "/health"})
             parts = route.path.strip("/").split("/")
-            if len(parts) not in (2, 3) or parts[0] != "api":
+            if len(parts) not in (2, 3, 4) or parts[0] != "api":
                 return self.send_json(404, {"error": "Unknown endpoint"})
             store = Store(database, definitions)
             try:
@@ -371,6 +378,8 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                             offset=int(params.get("offset", ["0"])[0]),
                         ),
                     )
+                if self.command == "GET" and len(parts) == 4 and parts[2] == "distinct":
+                    return self.send_json(200, {"values": store.distinct_values(name, parts[3])})
                 if self.command == "GET" and len(parts) == 3 and parts[2].isdigit():
                     return self.send_json(200, store.get(name, int(parts[2])))
                 if self.command == "GET":
