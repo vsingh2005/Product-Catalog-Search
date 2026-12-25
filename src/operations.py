@@ -408,7 +408,12 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 1048576:
                     raise ValueError("Body must be between 1 byte and 1 MiB")
-                body = json.loads(self.rfile.read(length))
+                try:
+                    body = json.loads(self.rfile.read(length))
+                except json.JSONDecodeError:
+                    raise ValueError("Malformed JSON request body") from None
+                if not isinstance(body, dict):
+                    raise ValueError("Request body must be a JSON object")
                 if self.command == "POST" and len(parts) == 2:
                     return self.send_json(201, {"id": store.create(name, body)})
                 if self.command == "POST" and len(parts) == 3 and parts[2] == "import":
