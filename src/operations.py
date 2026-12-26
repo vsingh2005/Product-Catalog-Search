@@ -317,6 +317,18 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
             self.end_headers()
             self.wfile.write(data)
 
+        def send_static(self, rel_path, content_type):
+            target = (root / "web" / rel_path).resolve()
+            web_root = (root / "web").resolve()
+            if not str(target).startswith(str(web_root)) or not target.is_file():
+                return self.send_json(404, {"error": "Asset not found"})
+            data = target.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def handle_request(self):
             route = urlparse(self.path)
             if self.command == "GET" and route.path == "/health":
@@ -338,6 +350,10 @@ def create_server(root, database="app.sqlite3", port=8000, metrics_provider=None
                     self.end_headers()
                     return self.wfile.write(data)
                 return self.send_json(200, {"resources": "/resources", "health": "/health"})
+            if self.command == "GET" and route.path == "/styles.css":
+                return self.send_static("styles.css", "text/css; charset=utf-8")
+            if self.command == "GET" and route.path == "/app.js":
+                return self.send_static("app.js", "application/javascript; charset=utf-8")
             parts = route.path.strip("/").split("/")
             if len(parts) not in (2, 3, 4) or parts[0] != "api":
                 return self.send_json(404, {"error": "Unknown endpoint"})
